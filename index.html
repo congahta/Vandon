@@ -716,9 +716,9 @@ function dsMaHienTT() {
   el.textContent = DSMA ? `Dữ liệu đơn lúc ${String(DSMA.luc || '').slice(11, 16)} · ${DSMA.n.toLocaleString('vi-VN')} mã`
     : dsMaDangTai ? 'Đang tải dữ liệu đơn…' : DSMA_LOI ? '⚠ Không tải được dữ liệu đơn — vẫn quét được (kiểm sau khi chụp). Chạm để thử lại' : '';
 }
-function dsMaNap(ds, luc, t) {
+function dsMaNap(ds, luc, t, th) {
   const arr = String(ds || '').split('\n').filter(Boolean);
-  DSMA = { set: new Set(arr), luc: luc || '', t: t || Date.now(), n: arr.length };
+  DSMA = { set: new Set(arr), luc: luc || '', t: t || Date.now(), n: arr.length, th: String(th || '').trim() };   // th: tên thương hiệu máy chủ (30/11/2026)
 }
 function taiDsMa(ep) {
   const url = apiUrl();
@@ -735,7 +735,7 @@ function taiDsMa(ep) {
       DSMA_LOI = !(j && j.status === 'ok' && typeof j.ds === 'string' && j.ds.length);
       if (!DSMA_LOI) {
         const t = Date.now();
-        dsMaNap(j.ds, j.luc, t);     // chỉ giữ trong bộ nhớ (2 MB — không lưu localStorage: gần đầy hạn 5 MB làm hỏng ghi dữ liệu khác của trang)
+        dsMaNap(j.ds, j.luc, t, j.th);     // chỉ giữ trong bộ nhớ (2 MB — không lưu localStorage: gần đầy hạn 5 MB làm hỏng ghi dữ liệu khác của trang)
       }
     } catch (e) { DSMA_LOI = true; /* mất mạng → giữ danh sách cũ (nếu có), máy chủ kiểm sau khi chụp */ }
     dsMaDangTai = null;
@@ -752,7 +752,10 @@ function traDsMa(code) {
 function canhMay(code) {
   return /^893\d{10}$/.test(String(code).trim())
     ? { canh: true, loai: 'ma_sp', tieu_de: 'ĐÂY LÀ MÃ VẠCH SẢN PHẨM', noi_dung: 'Mã này là mã vạch in trên hộp sản phẩm, không phải mã vận đơn. Quét lại mã vận đơn trên tem.' }
-    : { canh: true, loai: 'khong_thay', tieu_de: 'KHÔNG THẤY ĐƠN NÀY CỦA SHOP', noi_dung: 'Mã này không có trong dữ liệu đơn hàng của shop. Kiểm tra lại: mã vạch / QR lỗi, app đọc sai, hoặc kiện không phải của shop.' };
+    // 30/11/2026 (người dùng): ghi rõ tên thương hiệu (app khách: "KHÔNG PHẢI ĐƠN CỦA STRONGMAN"); máy chủ chưa gửi tên → "của shop" như cũ
+    : (DSMA && DSMA.th
+      ? { canh: true, loai: 'khong_thay', tieu_de: 'KHÔNG PHẢI ĐƠN CỦA ' + DSMA.th.toUpperCase(), noi_dung: 'Mã này không có trong dữ liệu đơn hàng của ' + DSMA.th.toUpperCase() + '. Kiểm tra lại: mã vạch / QR lỗi, app đọc sai, hoặc kiện không phải của ' + DSMA.th.toUpperCase() + '.' }
+      : { canh: true, loai: 'khong_thay', tieu_de: 'KHÔNG THẤY ĐƠN NÀY CỦA SHOP', noi_dung: 'Mã này không có trong dữ liệu đơn hàng của shop. Kiểm tra lại: mã vạch / QR lỗi, app đọc sai, hoặc kiện không phải của shop.' });
 }
 function onCodeDetected(code) {
   state.maVanDon = code;
