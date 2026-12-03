@@ -648,6 +648,7 @@ async function timTrung(code) {
       .forEach((r) => ra.push({ thoiGian: r.thoiGian || '', nhanVien: r.nhanVien || '', loai: r.loaiVanDe || '' }));
     // 26/11/2026: máy chủ kiểm mã có thuộc đơn nào của shop không (kiemMa.canh = true → cảnh báo). Máy chủ cũ không gửi → không báo.
     if (j && j.kiemMa && j.kiemMa.canh) ra.kiem = j.kiemMa;
+    if (j && j.kiemMa && j.kiemMa.video) ra.video = j.kiemMa.video;     // 03/12/2026: đơn cần quay video
   } catch (e) { /* mất mạng / chậm → bỏ qua kiểm tra */ }
   return ra;
 }
@@ -717,8 +718,12 @@ function dsMaHienTT() {
     : dsMaDangTai ? 'Đang tải dữ liệu đơn…' : DSMA_LOI ? '⚠ Không tải được dữ liệu đơn — vẫn quét được (kiểm sau khi chụp). Chạm để thử lại' : '';
 }
 function dsMaNap(ds, luc, t, th) {
-  const arr = String(ds || '').split('\n').filter(Boolean);
-  DSMA = { set: new Set(arr), luc: luc || '', t: t || Date.now(), n: arr.length, th: String(th || '').trim() };   // th: tên thương hiệu máy chủ (30/11/2026)
+  // 03/12/2026: sau dòng "#VIDEO" là đơn CẦN QUAY VIDEO ("MÃ<tab>lý do khách trả") — máy chủ chưa bật thì không có phần này
+  const [phanMa, phanVideo] = String(ds || '').split('\n#VIDEO\n');
+  const arr = phanMa.split('\n').filter(Boolean);
+  const video = new Map();
+  String(phanVideo || '').split('\n').forEach((d) => { const i = d.indexOf('\t'); if (i > 0) video.set(d.slice(0, i), d.slice(i + 1)); });
+  DSMA = { set: new Set(arr), video, luc: luc || '', t: t || Date.now(), n: arr.length, th: String(th || '').trim() };   // th: tên thương hiệu máy chủ (30/11/2026)
 }
 function taiDsMa(ep) {
   const url = apiUrl();
@@ -749,6 +754,29 @@ function traDsMa(code) {
   if (!DSMA || Date.now() - DSMA.t > DSMA_HAN_DUNG) return null;
   return DSMA.set.has(String(code || '').trim().toUpperCase());
 }
+// 03/12/2026: lý do khách trả nếu đơn cần quay video · '' = không cần · null = chưa có danh sách (để máy chủ kiểm)
+function videoMay(code) {
+  if (!DSMA || Date.now() - DSMA.t > DSMA_HAN_DUNG) return null;
+  return (DSMA.video && DSMA.video.get(String(code || '').trim().toUpperCase())) || '';
+}
+// 03/12/2026 (người dùng, thử trên MPS): lý do khách trả thuộc nhóm đỏ đậm (hàng giả, khác mô tả, sai hàng, hết hạn) → nhắc quay video bóc. Không chặn.
+function hienVideo(code, ly) {
+  return new Promise((xong) => {
+    const cu = document.getElementById('videoBox'); if (cu) cu.remove();
+    const d = document.createElement('div');
+    d.id = 'videoBox';
+    d.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:20px';
+    const e = (x) => String(x || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    d.innerHTML = `<div style="background:#1A1D27;border:3px solid #F75C5C;border-radius:16px;padding:20px;max-width:420px;width:100%;color:#fff">
+      <div style="font-size:23px;font-weight:700;color:#F75C5C">🎥 ĐƠN CẦN QUAY VIDEO</div>
+      <div style="font-size:18px;font-weight:600;margin-top:10px;word-break:break-all">${e(code)}</div>
+      <div style="font-size:15px;margin-top:10px;opacity:.9;line-height:1.45">Khách trả vì: <b>${e(ly)}</b>.<br>Nhớ quay video bóc hàng cho đơn này.</div>
+      <button id="videoOk" style="width:100%;margin-top:18px;padding:16px;border:none;border-radius:10px;background:#F75C5C;color:#fff;font-size:16px;font-weight:700">Đã hiểu</button>
+      </div>`;
+    document.body.appendChild(d);
+    d.querySelector('#videoOk').onclick = () => { d.remove(); xong(true); };
+  });
+}
 function canhMay(code) {
   return /^893\d{10}$/.test(String(code).trim())
     ? { canh: true, loai: 'ma_sp', tieu_de: 'ĐÂY LÀ MÃ VẠCH SẢN PHẨM', noi_dung: 'Mã này là mã vạch in trên hộp sản phẩm, không phải mã vận đơn. Quét lại mã vận đơn trên tem.' }
@@ -766,6 +794,7 @@ function onCodeDetected(code) {
   state.trungP = timTrung(code);
   state.trungDaHoi = false;
   state.kiemDaHoi = false;
+  state.videoDaHoi = false;
   state.kiemChupP = null; state.kiemChupMa = '';
   stopScanner().then(async () => {
     const ds = trungMay(code);
@@ -783,6 +812,10 @@ function onCodeDetected(code) {
       const luu = await hienCanh(code, canhMay(code));
       if (!luu) { state.maVanDon = ''; document.getElementById('displayMaVanDon').value = ''; setTimeout(startScan, 200); return; }
     }
+    // 03/12/2026: đơn cần quay video → nhắc NGAY (có danh sách thì máy chủ không nhắc lại)
+    const ly = videoMay(code);
+    if (ly !== null) state.videoDaHoi = true;
+    if (ly) { navigator.vibrate && navigator.vibrate([300, 120, 300, 120, 300]); await hienVideo(code, ly); }
     setTimeout(() => openCameraStream(false), 100);
   });
 }
@@ -812,6 +845,12 @@ async function kiemSauChupThat() {
     navigator.vibrate && navigator.vibrate([600, 200, 600]);
     const luu = await hienCanh(code, ds.kiem);
     if (!luu) return quetLai();
+  }
+  // 03/12/2026: đơn cần quay video (máy chưa có danh sách → máy chủ báo sau khi chụp)
+  if (!state.videoDaHoi && ds.video && code === state.maVanDon) {
+    state.videoDaHoi = true;
+    navigator.vibrate && navigator.vibrate([300, 120, 300, 120, 300]);
+    await hienVideo(code, ds.video);
   }
   return true;
 }
