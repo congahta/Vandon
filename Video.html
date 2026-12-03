@@ -267,6 +267,7 @@ async function handleLogin(e) {
 function enterApp() {
   document.getElementById('headerName').textContent = state.user.name + (state.user.code ? ' (' + state.user.code + ')' : '');
   showScreen('choiceScreen');
+  taiDsMa();          // 03/12/2026: danh sách mã của shop (kiểm mã trước khi quay)
 }
 function handleLogout() { localStorage.removeItem('vd_user'); state.user = null; stopScanner(); stopRecStream(); showScreen('loginScreen'); }
 
@@ -299,6 +300,7 @@ function confirmManual() {
 
 // ── SCANNER ──
 function startScan() {
+  taiDsMa();          // 03/12/2026: làm mới danh sách mã nếu quá 30 phút (chạy ngầm)
   stopRecStream();
   document.getElementById('scannerTag').textContent = LOAI_LABEL[state.loai] || '';
   showScreen('scannerScreen');
@@ -321,9 +323,96 @@ function stopScanner() {
 }
 function cancelScan() { stopScanner().then(() => showScreen('choiceScreen')); }
 
+// 03/12/2026 (người dùng chốt): KIỂM MÃ trước khi quay video bóc / đóng — tem nhăn bị app đọc sai 2 số (856174136525 thay vì
+// 854174236525) → video + loại vấn đề gắn vào mã không tồn tại. Giống trang quét hoàn: mã không thuộc đơn nào của shop → khung cảnh báo
+// Quét lại / Vẫn quay (không chặn). Danh sách mã của shop tải ngầm về máy (rt dsMa) → có trong danh sách: quay ngay, không chậm.
+// Không có (đơn vừa tạo chưa vào danh sách 30 phút) → hỏi máy chủ (findVanDon kèm kiemMa, tối đa 8 giây). Mất mạng / chậm → cho quay luôn.
+function apiUrl() { try { if (window.AndroidQueue && AndroidQueue.endpoint) { const u = AndroidQueue.endpoint(); if (u) return u; } } catch (e) {} return SCRIPT_URL; }
+const DSMA_HAN_LAM_MOI = 30 * 60e3, DSMA_HAN_DUNG = 3 * 3600e3;
+let DSMA = null, dsMaDangTai = null;
+function taiDsMa() {
+  const url = apiUrl();
+  if (!/\/rt\/api\//.test(url)) return Promise.resolve();          // trình duyệt / Apps Script cũ → không có
+  if (DSMA && Date.now() - DSMA.t < DSMA_HAN_LAM_MOI) return Promise.resolve();
+  if (dsMaDangTai) return dsMaDangTai;
+  dsMaDangTai = (async () => {
+    try {
+      const ctl = new AbortController(); const hen = setTimeout(() => ctl.abort(), 45000);
+      const res = await fetch(url, { method: 'POST', body: JSON.stringify({ action: 'dsMa' }), signal: ctl.signal });
+      clearTimeout(hen);
+      const j = await res.json();
+      if (j && j.status === 'ok' && typeof j.ds === 'string' && j.ds.length) {
+        const arr = j.ds.split('\n#VIDEO\n')[0].split('\n').filter(Boolean);
+        DSMA = { set: new Set(arr), t: Date.now() };     // chỉ giữ trong bộ nhớ
+      }
+    } catch (e) { /* mất mạng → giữ danh sách cũ (nếu có) */ }
+    dsMaDangTai = null;
+  })();
+  return dsMaDangTai;
+}
+// true = mã của shop · false = không có trong danh sách · null = chưa có danh sách
+function traDsMa(code) {
+  if (!DSMA || Date.now() - DSMA.t > DSMA_HAN_DUNG) return null;
+  return DSMA.set.has(String(code || '').trim().toUpperCase());
+}
+// hỏi máy chủ: trả kiemMa ({canh, tieu_de, noi_dung}) hoặc null (lỗi / chậm / máy chủ cũ)
+async function kiemMaMayChu(code) {
+  const url = apiUrl();
+  if (!/\/rt\/api\//.test(url)) return null;
+  try {
+    const ctl = new AbortController(); const hen = setTimeout(() => ctl.abort(), 8000);
+    const res = await fetch(url, { method: 'POST', body: JSON.stringify({ action: 'findVanDon', maVanDon: code }), signal: ctl.signal });
+    clearTimeout(hen);
+    const j = await res.json();
+    return (j && j.kiemMa) || null;
+  } catch (e) { return null; }
+}
+function hienCanhVideo(code, k) {
+  return new Promise((xong) => {
+    const cu = document.getElementById('canhBox'); if (cu) cu.remove();
+    const d = document.createElement('div');
+    d.id = 'canhBox';
+    d.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:20px';
+    d.innerHTML = `<div style="background:#1A1D27;border:3px solid #F5A623;border-radius:16px;padding:20px;max-width:420px;width:100%;color:#fff">
+      <div style="font-size:21px;font-weight:700;color:#F5A623">⚠ ${esc(k.tieu_de || 'KHÔNG THẤY ĐƠN NÀY CỦA SHOP')}</div>
+      <div style="font-size:18px;font-weight:600;margin-top:10px;word-break:break-all">${esc(code)}</div>
+      <div style="font-size:15px;margin-top:10px;opacity:.9;line-height:1.45">${esc(k.noi_dung || '')}</div>
+      <div style="display:flex;gap:10px;margin-top:18px">
+        <button id="canhQuet" style="flex:1;padding:16px;border:none;border-radius:10px;background:#F5A623;color:#111;font-size:16px;font-weight:700">Quét lại</button>
+        <button id="canhQuay" style="flex:1;padding:16px;border:1px solid #555;border-radius:10px;background:#252836;color:#fff;font-size:16px">Vẫn quay</button>
+      </div></div>`;
+    document.body.appendChild(d);
+    d.querySelector('#canhQuet').onclick = () => { d.remove(); xong(false); };
+    d.querySelector('#canhQuay').onclick = () => { d.remove(); xong(true); };
+  });
+}
+let dangKiemMa = false;
 function onScanned(code) {
+  code = String(code || '').trim();
+  if (dangKiemMa || !code) return;                 // máy quét web có thể gọi 2 lần liền
+  dangKiemMa = true;
   state.maVanDon = code;
-  stopScanner().then(() => { setTimeout(() => openRecord(), 250); });
+  taiDsMa();          // app thay startScan bằng máy quét native → làm mới danh sách ở đây (ngầm, quá 30 phút mới tải)
+  stopScanner().then(async () => {
+    let k = null;
+    try {
+      if (/^893\d{10}$/.test(code)) {
+        k = { canh: true, tieu_de: 'ĐÂY LÀ MÃ VẠCH SẢN PHẨM', noi_dung: 'Mã này là mã vạch in trên hộp sản phẩm, không phải mã vận đơn. Quét lại mã vận đơn trên tem.' };
+      } else if (traDsMa(code) !== true && /\/rt\/api\//.test(apiUrl())) {
+        showLoading('Đang kiểm mã…');
+        const kq = await kiemMaMayChu(code);
+        hideLoading();
+        if (kq && kq.canh) k = kq;
+      }
+    } catch (e) { try { hideLoading(); } catch (_) {} k = null; }
+    dangKiemMa = false;
+    if (k) {
+      navigator.vibrate && navigator.vibrate([600, 200, 600]);
+      const quay = await hienCanhVideo(code, k);
+      if (!quay) { state.maVanDon = ''; setTimeout(() => startScan(), 200); return; }
+    }
+    setTimeout(() => openRecord(), k ? 100 : 250);
+  });
 }
 window.onNativeVideoDone = function(ok){ if (ok) { showToast('✓ Đã gửi video ' + (state.maVanDon || '')); } setTimeout(function(){ startScan(); }, 300); };
 
