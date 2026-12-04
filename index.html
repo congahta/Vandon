@@ -767,10 +767,14 @@ function hienVideo(code, ly) {
     d.id = 'videoBox';
     d.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:20px';
     const e = (x) => String(x || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    // 04/12/2026: máy chủ trả "VP: <Ghi chú văn phòng>" (+ "||<lý do khách trả>") khi văn phòng đánh dấu đơn (KH đánh giá xấu / báo gấp CSKH)
+    let gcVp = '', lyKhach = String(ly || '');
+    if (lyKhach.startsWith('VP: ')) { const i = lyKhach.indexOf('||'); gcVp = i < 0 ? lyKhach.slice(4) : lyKhach.slice(4, i); lyKhach = i < 0 ? '' : lyKhach.slice(i + 2); }
+    const dongLy = [gcVp ? `Văn phòng ghi chú: <b style="color:#FFD166">${e(gcVp)}</b>.` : '', lyKhach ? `Khách trả vì: <b>${e(lyKhach)}</b>.` : ''].filter(Boolean).join('<br>');
     d.innerHTML = `<div style="background:#1A1D27;border:3px solid #F75C5C;border-radius:16px;padding:20px;max-width:420px;width:100%;color:#fff">
       <div style="font-size:23px;font-weight:700;color:#F75C5C">🎥 ĐƠN CẦN QUAY VIDEO</div>
       <div style="font-size:18px;font-weight:600;margin-top:10px;word-break:break-all">${e(code)}</div>
-      <div style="font-size:15px;margin-top:10px;opacity:.9;line-height:1.45">Khách trả vì: <b>${e(ly)}</b>.<br>Nhớ quay video bóc hàng cho đơn này.</div>
+      <div style="font-size:15px;margin-top:10px;opacity:.9;line-height:1.45">${dongLy}<br>Nhớ quay video bóc hàng cho đơn này.</div>
       <button id="videoOk" style="width:100%;margin-top:18px;padding:16px;border:none;border-radius:10px;background:#F75C5C;color:#fff;font-size:16px;font-weight:700">Đã hiểu</button>
       </div>`;
     document.body.appendChild(d);
@@ -814,7 +818,8 @@ function onCodeDetected(code) {
     }
     // 03/12/2026: đơn cần quay video → nhắc NGAY (có danh sách thì máy chủ không nhắc lại)
     const ly = videoMay(code);
-    if (ly !== null) state.videoDaHoi = true;
+    // 04/12/2026: danh sách nói KHÔNG cần thì vẫn để máy chủ kiểm sau khi chụp (văn phòng có thể vừa đánh dấu Ghi chú sau lúc tải danh sách)
+    if (ly) state.videoDaHoi = true;
     if (ly) { navigator.vibrate && navigator.vibrate([300, 120, 300, 120, 300]); await hienVideo(code, ly); }
     setTimeout(() => openCameraStream(false), 100);
   });
