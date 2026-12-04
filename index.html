@@ -820,6 +820,18 @@ function onCodeDetected(code) {
     const ly = videoMay(code);
     // 04/12/2026: danh sách nói KHÔNG cần thì vẫn để máy chủ kiểm sau khi chụp (văn phòng có thể vừa đánh dấu Ghi chú sau lúc tải danh sách)
     if (ly) state.videoDaHoi = true;
+    // 04/12/2026 (người dùng): đơn cần quay video → chờ máy chủ tối đa 3 giây, TRÙNG thì báo "MÃ ĐÃ QUÉT RỒI" trước khung video
+    // (trước: trùng từ máy chủ chỉ báo sau khi chụp → nhân viên thấy khung video mà không thấy trùng). Đơn thường vẫn mở camera ngay.
+    if (ly && !state.trungDaHoi && state.trungP) {
+      const ds2 = await Promise.race([state.trungP, new Promise((r) => setTimeout(() => r(null), 3000))]);
+      if (code !== state.maVanDon) return;
+      if (ds2 && ds2.length) {
+        state.trungDaHoi = true;
+        navigator.vibrate && navigator.vibrate([400, 150, 400, 150, 400]);
+        const luu = await hienTrung(code, ds2);
+        if (!luu) { state.maVanDon = ''; document.getElementById('displayMaVanDon').value = ''; setTimeout(startScan, 200); return; }
+      }
+    }
     if (ly) { navigator.vibrate && navigator.vibrate([300, 120, 300, 120, 300]); await hienVideo(code, ly); }
     setTimeout(() => openCameraStream(false), 100);
   });
