@@ -379,11 +379,11 @@ function hienCanhVideo(code, k) {
       <div style="font-size:15px;margin-top:10px;opacity:.9;line-height:1.45">${esc(k.noi_dung || '')}</div>
       <div style="display:flex;gap:10px;margin-top:18px">
         <button id="canhQuet" style="flex:1;padding:16px;border:none;border-radius:10px;background:#F5A623;color:#111;font-size:16px;font-weight:700">Quét lại</button>
-        <button id="canhQuay" style="flex:1;padding:16px;border:1px solid #555;border-radius:10px;background:#252836;color:#fff;font-size:16px">Vẫn quay</button>
+        ${k.chan ? '' : '<button id="canhQuay" style="flex:1;padding:16px;border:1px solid #555;border-radius:10px;background:#252836;color:#fff;font-size:16px">Vẫn quay</button>'}
       </div></div>`;
     document.body.appendChild(d);
     d.querySelector('#canhQuet').onclick = () => { d.remove(); xong(false); };
-    d.querySelector('#canhQuay').onclick = () => { d.remove(); xong(true); };
+    const nutQuay = d.querySelector('#canhQuay'); if (nutQuay) nutQuay.onclick = () => { d.remove(); xong(true); };
   });
 }
 let dangKiemMa = false;
@@ -396,7 +396,10 @@ function onScanned(code) {
   stopScanner().then(async () => {
     let k = null;
     try {
-      if (/^893\d{10}$/.test(code)) {
+      // 05/12/2026 (người dùng chốt): mã có ký tự lạ (tem nhăn / QR đọc lỗi, vd "S7e!08289987097C", link) → KHÔNG cho "Vẫn quay", bắt quét lại
+      if (/[^A-Za-z0-9#-]/.test(code)) {          // # = mã đơn Sapo ngoài sàn (#11146)
+        k = { canh: true, chan: true, tieu_de: 'MÃ ĐỌC LỖI — QUÉT LẠI', noi_dung: 'Mã có ký tự lạ (tem nhăn, mờ hoặc quét nhầm mã QR / link). Vuốt phẳng tem rồi quét lại mã vận đơn.' };
+      } else if (/^893\d{10}$/.test(code)) {
         k = { canh: true, tieu_de: 'ĐÂY LÀ MÃ VẠCH SẢN PHẨM', noi_dung: 'Mã này là mã vạch in trên hộp sản phẩm, không phải mã vận đơn. Quét lại mã vận đơn trên tem.' };
       } else if (traDsMa(code) !== true && /\/rt\/api\//.test(apiUrl())) {
         showLoading('Đang kiểm mã…');
