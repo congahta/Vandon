@@ -300,7 +300,7 @@ function confirmManual() {
 
 // ── SCANNER ──
 function startScan() {
-  taiDsMa();          // 03/12/2026: làm mới danh sách mã nếu quá 30 phút (chạy ngầm)
+  taiDsMa();          // 03/12/2026: làm mới danh sách mã (08/12: quá 3 phút, chỉ tải phần mới, chạy ngầm)
   stopRecStream();
   document.getElementById('scannerTag').textContent = LOAI_LABEL[state.loai] || '';
   showScreen('scannerScreen');
@@ -328,32 +328,102 @@ function cancelScan() { stopScanner().then(() => showScreen('choiceScreen')); }
 // Quét lại / Vẫn quay (không chặn). Danh sách mã của shop tải ngầm về máy (rt dsMa) → có trong danh sách: quay ngay, không chậm.
 // Không có (đơn vừa tạo chưa vào danh sách 30 phút) → hỏi máy chủ (findVanDon kèm kiemMa, tối đa 8 giây). Mất mạng / chậm → cho quay luôn.
 function apiUrl() { try { if (window.AndroidQueue && AndroidQueue.endpoint) { const u = AndroidQueue.endpoint(); if (u) return u; } } catch (e) {} return SCRIPT_URL; }
-const DSMA_HAN_LAM_MOI = 30 * 60e3, DSMA_HAN_DUNG = 3 * 3600e3;
-let DSMA = null, dsMaDangTai = null;
+// ── 08/12/2026 DANH SÁCH MÃ LƯU TRÊN ĐIỆN THOẠI (khối này GIỮ GIỐNG NHAU ở index.html + Video.html) ──
+// Người dùng: kho mất điện, mở app chờ cả phút mới quét được — trước đây mỗi lần mở trang tải lại cả ~150 nghìn mã (~1 MB), nút khoá tới khi xong
+// (mạng chưa lên thì chờ đủ 45 giây). Giờ: lưu IndexedDB 'vd_dsma' (chung 2 trang, theo địa chỉ máy chủ) → mở trang có ngay, kể cả mất mạng;
+// máy chủ chỉ gửi mã MỚI (gửi "tu" = số thứ tự lớn nhất đã có, rt_ds_ma_moi); 7 ngày tải lại toàn bộ 1 lần (bỏ mã đã quá hạn).
+// Máy chủ cũ (không hiểu "tu") → trả cả danh sách như trước. IndexedDB lỗi → như trước (chỉ giữ trong bộ nhớ).
+const DSMK_DB = 'vd_dsma', DSMK_TAI_DU = 7 * 86400e3;
+function dsmkKhoa(url) { return String(url || '').split('?')[0]; }
+function dsmkMo() {
+  return new Promise((ok, loi) => {
+    try {
+      const r = indexedDB.open(DSMK_DB, 1);
+      r.onupgradeneeded = () => { try { r.result.createObjectStore('ds'); } catch (e) {} };
+      r.onsuccess = () => ok(r.result); r.onerror = () => loi(r.error); r.onblocked = () => loi(new Error('blocked'));
+    } catch (e) { loi(e); }
+  });
+}
+async function dsmkDoc(url) {
+  try {
+    const db = await dsmkMo();
+    return await new Promise((ok) => {
+      try { const g = db.transaction('ds', 'readonly').objectStore('ds').get(dsmkKhoa(url)); g.onsuccess = () => ok(g.result || null); g.onerror = () => ok(null); }
+      catch (e) { ok(null); }
+    });
+  } catch (e) { return null; }
+}
+async function dsmkGhi(url, v) {
+  try {
+    const db = await dsmkMo();
+    await new Promise((ok) => {
+      try { const tx = db.transaction('ds', 'readwrite'); tx.objectStore('ds').put(v, dsmkKhoa(url)); tx.oncomplete = ok; tx.onerror = ok; tx.onabort = ok; }
+      catch (e) { ok(); }
+    });
+  } catch (e) {}
+}
+// Kéo từ máy chủ. cu = bản đang có { ma, ban, tDu } hoặc null.
+// Trả { ma: cả danh sách (chữ, mỗi mã 1 dòng), them: phần mới (chuỗi) hoặc null = dựng lại cả danh sách, ban, tDu, video, luc, th, t }. Lỗi → ném.
+async function dsmkKeo(url, cu) {
+  const du = !cu || !(cu.ban > 0) || !cu.ma || Date.now() - (cu.tDu || 0) > DSMK_TAI_DU;
+  const ctl = new AbortController(); const hen = setTimeout(() => ctl.abort(), 45000);
+  let j;
+  try {
+    const res = await fetch(url, { method: 'POST', body: JSON.stringify({ action: 'dsMa', tu: du ? 0 : cu.ban }), signal: ctl.signal });
+    j = await res.json();
+  } finally { clearTimeout(hen); }
+  if (!j || j.status !== 'ok') throw new Error('dsMa lỗi');
+  const t = Date.now();
+  let v;
+  if (j.kieu === 'moi' && typeof j.them === 'string' && Number(j.ban) > 0) {
+    if (j.du || du) {
+      if (!j.them) throw new Error('dsMa rỗng');
+      v = { ma: j.them, them: null, ban: Number(j.ban), tDu: t };
+    } else {
+      v = { ma: j.them ? cu.ma + '\n' + j.them : cu.ma, them: j.them, ban: Number(j.ban), tDu: cu.tDu };
+    }
+    v.video = typeof j.video === 'string' ? j.video : '';
+  } else {                                    // máy chủ cũ: cả danh sách, phần đơn cần quay video sau dòng "#VIDEO"
+    if (typeof j.ds !== 'string' || !j.ds.length) throw new Error('dsMa rỗng');
+    const [a, b] = j.ds.split('\n#VIDEO\n');
+    v = { ma: a, them: null, ban: 0, tDu: t, video: b || '' };
+  }
+  v.luc = j.luc || ''; v.th = String(j.th || '').trim(); v.t = t;
+  dsmkGhi(url, { ma: v.ma, ban: v.ban, tDu: v.tDu, video: v.video, luc: v.luc, th: v.th, t: v.t });   // ghi nền, không chờ
+  return v;
+}
+// ── hết khối chung ──
+// 08/12/2026: lưu trên máy + chỉ tải phần mới (khối chung ở trên). Mã CÓ trong danh sách → quay ngay (dù danh sách cũ, vd vừa mất điện);
+// không có → hỏi máy chủ như trước.
+const DSMA_HAN_LAM_MOI = 3 * 60e3, DSMA_CHO_THU_LAI = 60e3;
+let DSMA = null, dsMaDangTai = null, dsMaLoiLuc = 0;      // DSMA: { set, raw, ban, tDu, t }
 function taiDsMa() {
   const url = apiUrl();
   if (!/\/rt\/api\//.test(url)) return Promise.resolve();          // trình duyệt / Apps Script cũ → không có
   if (DSMA && Date.now() - DSMA.t < DSMA_HAN_LAM_MOI) return Promise.resolve();
   if (dsMaDangTai) return dsMaDangTai;
+  if (Date.now() - dsMaLoiLuc < DSMA_CHO_THU_LAI) return Promise.resolve();      // vừa lỗi → không thử liên tục
   dsMaDangTai = (async () => {
     try {
-      const ctl = new AbortController(); const hen = setTimeout(() => ctl.abort(), 45000);
-      const res = await fetch(url, { method: 'POST', body: JSON.stringify({ action: 'dsMa' }), signal: ctl.signal });
-      clearTimeout(hen);
-      const j = await res.json();
-      if (j && j.status === 'ok' && typeof j.ds === 'string' && j.ds.length) {
-        const arr = j.ds.split('\n#VIDEO\n')[0].split('\n').filter(Boolean);
-        DSMA = { set: new Set(arr), t: Date.now() };     // chỉ giữ trong bộ nhớ
+      if (!DSMA) {                    // mở trang: lấy bản LƯU TRÊN MÁY trước
+        const luu = await dsmkDoc(url);
+        if (luu && luu.ma && !DSMA) DSMA = { set: new Set(String(luu.ma).split('\n').filter(Boolean)), raw: luu.ma, ban: luu.ban || 0, tDu: luu.tDu || 0, t: luu.t || 0 };
       }
-    } catch (e) { /* mất mạng → giữ danh sách cũ (nếu có) */ }
+      if (!DSMA || Date.now() - DSMA.t >= DSMA_HAN_LAM_MOI) {
+        const v = await dsmkKeo(url, DSMA ? { ma: DSMA.raw, ban: DSMA.ban, tDu: DSMA.tDu } : null);
+        if (DSMA && v.them != null) v.them.split('\n').forEach((m) => { if (m) DSMA.set.add(m); });
+        else DSMA = { set: new Set(String(v.ma).split('\n').filter(Boolean)) };
+        Object.assign(DSMA, { raw: v.ma, ban: v.ban || 0, tDu: v.tDu || 0, t: v.t });
+      }
+    } catch (e) { dsMaLoiLuc = Date.now(); /* mất mạng → giữ danh sách đang có */ }
     dsMaDangTai = null;
   })();
   return dsMaDangTai;
 }
-// true = mã của shop · false = không có trong danh sách · null = chưa có danh sách
+// true = mã của shop · null/false = không chắc (hỏi máy chủ)
 function traDsMa(code) {
-  if (!DSMA || Date.now() - DSMA.t > DSMA_HAN_DUNG) return null;
-  return DSMA.set.has(String(code || '').trim().toUpperCase());
+  if (!DSMA) return null;
+  return DSMA.set.has(String(code || '').trim().toUpperCase()) || null;
 }
 // hỏi máy chủ: trả kiemMa ({canh, tieu_de, noi_dung}) hoặc null (lỗi / chậm / máy chủ cũ)
 async function kiemMaMayChu(code) {
@@ -392,7 +462,7 @@ function onScanned(code) {
   if (dangKiemMa || !code) return;                 // máy quét web có thể gọi 2 lần liền
   dangKiemMa = true;
   state.maVanDon = code;
-  taiDsMa();          // app thay startScan bằng máy quét native → làm mới danh sách ở đây (ngầm, quá 30 phút mới tải)
+  taiDsMa();          // app thay startScan bằng máy quét native → làm mới danh sách ở đây (ngầm, quá 3 phút mới hỏi phần mới)
   stopScanner().then(async () => {
     let k = null;
     try {
