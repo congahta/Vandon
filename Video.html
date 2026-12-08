@@ -366,7 +366,8 @@ async function dsmkGhi(url, v) {
 // Trả { ma: cả danh sách (chữ, mỗi mã 1 dòng), them: phần mới (chuỗi) hoặc null = dựng lại cả danh sách, ban, tDu, video, luc, th, t }. Lỗi → ném.
 async function dsmkKeo(url, cu) {
   const du = !cu || !(cu.ban > 0) || !cu.ma || Date.now() - (cu.tDu || 0) > DSMK_TAI_DU;
-  const ctl = new AbortController(); const hen = setTimeout(() => ctl.abort(), 45000);
+  // tải TOÀN BỘ (~0,9 MB) qua đường Tailscale công khai chỉ ~60 KB/giây (đo 08/12: 15 giây từ chính máy chủ, điện thoại còn lâu hơn) → cho tới 3 phút; phần mới thì 45 giây
+  const ctl = new AbortController(); const hen = setTimeout(() => ctl.abort(), du ? 180000 : 45000);
   let j;
   try {
     const res = await fetch(url, { method: 'POST', body: JSON.stringify({ action: 'dsMa', tu: du ? 0 : cu.ban }), signal: ctl.signal });
