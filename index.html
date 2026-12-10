@@ -177,7 +177,27 @@
     /* PENDING BADGE (hang doi luu nen) */
     .pending-badge { position: fixed; bottom: max(20px, env(safe-area-inset-bottom)); left: 12px; z-index: 300; background: var(--surface2); border: 1px solid var(--border); color: var(--text); border-radius: 50px; padding: 8px 14px; font-size: 12px; font-weight: 600; display: none; align-items: center; gap: 8px; box-shadow: 0 4px 16px rgba(0,0,0,0.4); }
     .pending-badge .dot { width: 12px; height: 12px; border: 2px solid var(--text2); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
-  </style>
+      /* 10/12/2026: Hàng lỗi */
+    .hl-sp { padding: 14px 16px; }
+    .hl-ten { font-size: 19px; font-weight: 700; line-height: 1.35; }
+    .hl-phu { font-size: 12px; color: var(--text2); margin-top: 4px; }
+    .hl-trong { font-size: 14px; color: var(--text2); padding: 18px 16px; text-align: center; }
+    .hl-sl { display: flex; align-items: center; gap: 10px; padding: 12px 16px; }
+    .hl-sl button { width: 56px; height: 56px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); font-size: 28px; font-weight: 700; }
+    .hl-sl input { flex: 1; min-width: 0; height: 56px; text-align: center; font-size: 28px; font-weight: 700; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 14px; }
+    .hl-loai { display: flex; gap: 8px; padding: 12px 16px; flex-wrap: wrap; }
+    .hl-loai button { flex: 1; min-width: 90px; padding: 14px 8px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--surface2); color: var(--text); font-size: 15px; font-weight: 600; }
+    .hl-loai button.chon { border-color: var(--accent); background: rgba(79,142,247,.18); color: #fff; }
+    .hl-ghichu { width: calc(100% - 32px); margin: 0 16px 14px; padding: 10px 12px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 10px; font-size: 14px; }
+    .hl-ds { font-size: 13px; }
+    .hl-ds div { display: flex; justify-content: space-between; gap: 8px; padding: 9px 16px; border-top: 1px solid var(--border); }
+    .hl-ds .cho { color: #F2B84B; } .hl-ds .xong { color: var(--success); } .hl-ds .hong { color: var(--danger); }
+    .hl-gop { display: none; padding: 12px 16px; background: rgba(242,184,75,.12); border-top: 1px solid var(--border); font-size: 14px; }
+    .hl-gop.show { display: block; }
+    .hl-gop .hang { display: flex; gap: 8px; margin-top: 10px; }
+    .hl-gop button { flex: 1; padding: 12px 6px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); font-size: 14px; font-weight: 600; }
+    .hl-chon { width: calc(100% - 32px); margin: 0 16px 14px; padding: 10px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 10px; font-size: 14px; }
+</style>
 </head>
 <body>
 
@@ -227,6 +247,14 @@
     <button class="choice-btn" id="btnQuetTra" onclick="selectNguon('Hàng trả về')"><span class="choice-icon">📦</span> Quét hàng trả về</button>
     <!-- 26/11/2026: danh sách mã của shop đã kéo về máy (tra ngay sau khi quét). Đang tải lần đầu → nút trên khoá; lỗi → mở + chạm dòng này để thử lại -->
     <div id="dsMaTT" onclick="if (DSMA_LOI) taiDsMa(true)" style="font-size:12px;opacity:.65;text-align:center;margin-top:6px"></div>
+    <!-- 10/12/2026: HÀNG LỖI (mục Tồn kho trên web) — chỉ hiện khi máy chủ có danh mục barcode (máy chủ MPS) -->
+    <div id="hlKhoi" style="display:none">
+      <div class="choice-head" style="margin-top:14px;">
+        <div class="choice-title">Hàng lỗi</div>
+        <div class="choice-sub">Quét barcode từng sản phẩm lỗi</div>
+      </div>
+      <button class="choice-btn" style="width:100%" onclick="moHangLoi()"><span class="choice-icon">🧩</span> Quét hàng lỗi <span id="hlChoNut" style="margin-left:auto;font-size:12px;opacity:.7"></span></button>
+    </div>
   </div>
 </div>
 
@@ -353,6 +381,50 @@
   </div>
 </div>
 
+<!-- 10/12/2026: HÀNG LỖI — quét barcode → tên rút gọn → số lượng + loại lỗi → Lưu (hàng đợi trên máy) -->
+<div class="screen" id="hlScreen">
+  <div class="form-header">
+    <button class="btn-back" onclick="goHome()">←</button>
+    <div class="form-title">Hàng lỗi</div>
+  </div>
+  <div class="form-body">
+    <div class="form-section">
+      <div class="form-section-title">Sản phẩm</div>
+      <div id="hlSp"><div class="hl-trong">Bấm Quét barcode để bắt đầu</div></div>
+      <select class="hl-chon" id="hlChon" style="display:none" onchange="hlChonTay(this.value)"></select>
+      <div class="mavandon-display">
+        <input class="mavandon-code" id="hlNhap" type="text" inputmode="numeric" placeholder="Hoặc gõ barcode..." onkeydown="if(event.key==='Enter')hlNhapTay()" />
+        <button class="btn-rescan" onclick="hlNhapTay()">OK</button>
+      </div>
+      <div class="form-row"><button class="btn-submit" style="padding:14px;font-size:16px;background:linear-gradient(135deg,var(--accent),var(--accent2));" onclick="hlQuet()">📷 Quét barcode</button></div>
+    </div>
+    <div class="form-section">
+      <div class="form-section-title">Số lượng</div>
+      <div class="hl-sl">
+        <button onclick="hlDoiSl(-1)">−</button>
+        <input id="hlSl" type="number" inputmode="numeric" min="1" value="1" oninput="HL.sl = Math.max(1, parseInt(this.value || '0', 10) || 0)" />
+        <button onclick="hlDoiSl(1)">+</button>
+      </div>
+    </div>
+    <div class="form-section">
+      <div class="form-section-title">Loại lỗi</div>
+      <div class="hl-loai" id="hlLoai"></div>
+      <input class="hl-ghichu" id="hlGhiChu" type="text" maxlength="200" placeholder="Ghi chú (không bắt buộc)" />
+    </div>
+    <div class="form-section">
+      <div class="hl-gop" id="hlGop">
+        <div id="hlGopChu"></div>
+        <div class="hang"><button onclick="hlLuu('gop')">➕ Cộng vào lần trước</button><button onclick="hlLuu('moi')">Lưu dòng mới</button></div>
+      </div>
+      <div class="form-row"><button class="btn-submit" id="hlNutLuu" onclick="hlLuu()">💾 Lưu</button></div>
+    </div>
+    <div class="form-section">
+      <div class="form-section-title">Đã quét trên máy này hôm nay <span id="hlDem" style="float:right;opacity:.7"></span></div>
+      <div class="hl-ds" id="hlDs"></div>
+    </div>
+  </div>
+</div>
+
 <script src="hangdoi.js"></script>
 <script>
 const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxJaJFbmzUlvtTcxB0NmGOOv7PFTUPMLtZzrG4qUhKqy3pz4KnptZKUnHbb6DBwwDRwZA/exec';
@@ -421,6 +493,7 @@ function enterApp() {
   showScreen('nguonScreen');
   loadStats();
   taiDsMa();          // 26/11/2026: kéo sẵn danh sách mã của shop về máy
+  hlTaiDm();          // 10/12/2026: Hàng lỗi — danh mục barcode (máy chủ không có → ẩn nút) + gửi nốt hàng đợi
 }
 function handleLogout() {
   localStorage.removeItem('vd_user'); state.user = null;
@@ -493,14 +566,14 @@ function openManual() {
 function closeManual() {
   document.getElementById('manualOverlay').classList.remove('show');
   if (document.getElementById('scannerScreen').classList.contains('active')) {
-    if (scanPurpose === 'lookup') startLookupScan(); else startScan();
+    if (scanPurpose === 'lookup') startLookupScan(); else if (scanPurpose === 'hangloi') hlQuet(); else startScan();
   }
 }
 function confirmManual() {
   const code = (document.getElementById('manualInput').value || '').trim();
   if (!code) { showToast('Nhập mã trước đã', true); return; }
   document.getElementById('manualOverlay').classList.remove('show');
-  if (scanPurpose === 'lookup') { doLookup(code); } else { onCodeDetected(code); }
+  if (scanPurpose === 'lookup') { doLookup(code); } else if (scanPurpose === 'hangloi') { hlCoMa(code); } else { onCodeDetected(code); }
 }
 
 function openLookup() {
@@ -511,11 +584,12 @@ function openLookup() {
 function handleScanResult(code) {
   navigator.vibrate && navigator.vibrate([80, 30, 80]);
   if (scanPurpose === 'lookup') { stopScanner().then(() => doLookup(code)); }
+  else if (scanPurpose === 'hangloi') { stopScanner().then(() => hlCoMa(code)); }   // 10/12/2026: Hàng lỗi
   else { onCodeDetected(code); }
 }
 // -- Cau noi quet goc Android (ML Kit) — APK goi vao day --
 window.onNativeScan = function(code){ handleScanResult(code); };
-window.onNativeScanCancel = function(){ if (scanPurpose === 'capture') { openManual(); } };
+window.onNativeScanCancel = function(){ if (scanPurpose === 'capture') { openManual(); } else if (scanPurpose === 'hangloi') { showScreen('hlScreen'); } };
 function startLookupScan() {
   scanPurpose = 'lookup';
   if (window.AndroidScanner && window.AndroidScanner.scanBarcode) { stopCameraStream(); window.AndroidScanner.scanBarcode(); return; }
@@ -616,6 +690,7 @@ function stopScanner() {
 function cancelScan() {
   stopScanner().then(() => {
     if (scanPurpose === 'lookup') { showScreen('lookupScreen'); }
+    else if (scanPurpose === 'hangloi') { showScreen('hlScreen'); }
     else if (fromForm) { showScreen('formScreen'); } else { showScreen('nguonScreen'); }
   });
 }
@@ -1171,6 +1246,167 @@ function enqueueUpload(payload) {
     showToast('⚠ KHÔNG LƯU ĐƯỢC đơn ' + payload.maVanDon + ' — quét lại! (' + e + ')', true);
   });
 }
+
+// ── HÀNG LỖI (10/12/2026, người dùng chốt; chỉ máy chủ MPS) ──
+// Quét BARCODE từng sản phẩm lỗi → tên rút gọn (SKU Map, máy chủ trả trong danh mục) → số lượng (mặc định 1) + loại lỗi (Móp méo / Mất sill / Khác)
+// → Lưu: cất vào hàng đợi trên máy (localStorage hl_q) rồi gửi rt action hlThem; lỗi mạng / máy chủ → gửi lại mãi (5 → 60 giây), chỉ bỏ khỏi hàng đợi khi
+// máy chủ trả ok; máy chủ từ chối hẳn (khongThuLai) → đánh dấu lỗi, máy chủ đã lưu ở rt_tu_choi. Cùng barcode + cùng loại vừa lưu (≤30 phút) → hỏi cộng vào lần
+// trước (gửi lại reqId cũ với số lượng mới, máy chủ cập nhật dòng cũ) hay lưu dòng mới. Nút chỉ hiện khi máy chủ có danh mục (hlDm) → app khách / Apps Script không thấy.
+const HL = { dm: null, loai: ['Móp méo', 'Mất sill', 'Khác'], cur: null, sl: 1, chon: localStorage.getItem('hl_loai') || '', dang: false, hen: null, cho: 5000 };
+function hlKhoa() { try { return String(apiUrl()).split('?')[0]; } catch (e) { return ''; } }
+function hlDocDm() { try { const x = JSON.parse(localStorage.getItem('hl_dm') || 'null'); if (x && x.k === hlKhoa() && Array.isArray(x.ds)) return x; } catch (e) {} return null; }
+async function hlTaiDm() {
+  const cu = hlDocDm();
+  if (cu) { HL.dm = cu.ds; if (Array.isArray(cu.loai)) HL.loai = cu.loai; }
+  hlHienNut();
+  if (apiUrl() === SCRIPT_URL) return;
+  try {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 30000);
+    const res = await fetch(apiUrl(), { method: 'POST', body: JSON.stringify({ action: 'hlDm' }), signal: ctl.signal });
+    clearTimeout(t);
+    const j = await res.json();
+    if (j && j.status === 'ok' && Array.isArray(j.ds)) {
+      HL.dm = j.ds; if (Array.isArray(j.loai) && j.loai.length) HL.loai = j.loai;
+      try { localStorage.setItem('hl_dm', JSON.stringify({ k: hlKhoa(), ds: j.ds, loai: HL.loai })); } catch (e) {}
+    }
+  } catch (e) { /* mạng lỗi → dùng danh mục đã lưu */ }
+  hlHienNut(); hlGui();
+}
+function hlHienNut() {
+  const b = document.getElementById('hlKhoi'); if (b) b.style.display = HL.dm ? '' : 'none';
+  const q = hlQ().filter(x => !x.loi).length, c = document.getElementById('hlChoNut'); if (c) c.textContent = q ? ('⏳ ' + q + ' chờ gửi') : '';
+}
+const hlQ = () => { try { return JSON.parse(localStorage.getItem('hl_q') || '[]'); } catch (e) { return []; } };
+const hlLuuQ = (q) => { try { localStorage.setItem('hl_q', JSON.stringify(q)); } catch (e) {} };
+const hlHomNay = () => { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
+function hlDsNgay() { try { const x = JSON.parse(localStorage.getItem('hl_ngay') || 'null'); if (x && x.n === hlHomNay()) return x.ds; } catch (e) {} return []; }
+function hlLuuNgay(ds) { try { localStorage.setItem('hl_ngay', JSON.stringify({ n: hlHomNay(), ds: ds.slice(0, 200) })); } catch (e) {} }
+function moHangLoi() {
+  if (!HL.dm) { showToast('Chưa tải được danh mục barcode — kiểm tra mạng', true); hlTaiDm(); return; }
+  stopScanner(); stopCameraStream();
+  HL.cur = null; HL.sl = 1;
+  hlVe(); showScreen('hlScreen'); hlGui();
+  setTimeout(hlQuet, 250);
+}
+function hlTim(bc) { bc = String(bc || '').trim(); return (HL.dm || []).find(x => x.b === bc) || null; }
+function hlCoMa(code) {
+  code = String(code || '').replace(/\s+/g, '');
+  showScreen('hlScreen');
+  if (!code) return;
+  const sp = hlTim(code);
+  if (HL.cur && HL.cur.b === code) { hlDoiSl(1); showToast('Cùng sản phẩm → số lượng ' + HL.sl); return; }
+  HL.cur = sp ? { b: code, s: sp.s, t: sp.t, d: sp.d } : { b: code, s: '', t: '', d: '', la: true };
+  HL.sl = 1;
+  hlVe();
+  if (!sp) { navigator.vibrate && navigator.vibrate([200, 80, 200]); showToast('Barcode chưa có trong danh mục — chọn sản phẩm bên dưới', true); }
+}
+function hlNhapTay() { const i = document.getElementById('hlNhap'); const v = (i.value || '').trim(); if (!v) return; i.value = ''; hlCoMa(v); }
+function hlChonTay(bc) { const sp = hlTim(bc); if (!sp || !HL.cur) return; HL.cur = { b: HL.cur.b, s: sp.s, t: sp.t, d: sp.d, chonTay: sp.b }; hlVe(); }
+function hlQuet() {
+  scanPurpose = 'hangloi';
+  if (window.AndroidScanner && window.AndroidScanner.scanBarcode) { stopCameraStream(); window.AndroidScanner.scanBarcode(); return; }
+  stopCameraStream();
+  document.getElementById('scannerTag').textContent = 'Hàng lỗi';
+  showScreen('scannerScreen');
+  if (html5Qr) { try { html5Qr.stop(); } catch (e) {} html5Qr = null; }
+  setTimeout(() => {
+    html5Qr = new Html5Qrcode('qr-reader');
+    html5Qr.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 260, height: 160 } }, handleScanResult, () => {})
+      .catch(err => { showToast('Lỗi camera: ' + err, true); showScreen('hlScreen'); });
+  }, 200);
+}
+function hlDoiSl(d) { HL.sl = Math.max(1, (parseInt(HL.sl, 10) || 1) + d); const i = document.getElementById('hlSl'); if (i) i.value = HL.sl; }
+function hlVe() {
+  const e = document.getElementById('hlSp'), ch = document.getElementById('hlChon');
+  const esc_ = (s) => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  if (!HL.cur) { e.innerHTML = '<div class="hl-trong">Bấm Quét barcode để bắt đầu</div>'; ch.style.display = 'none'; }
+  else {
+    e.innerHTML = '<div class="hl-sp">' + (HL.cur.t ? '<div class="hl-ten">' + esc_(HL.cur.t) + '</div>' : '<div class="hl-ten" style="color:var(--danger)">Barcode chưa có trong danh mục</div>')
+      + '<div class="hl-phu">Barcode ' + esc_(HL.cur.b) + (HL.cur.s ? ' · SKU ' + esc_(HL.cur.s) : '') + (HL.cur.d ? ' · ' + esc_(HL.cur.d) : '') + '</div></div>';
+    if (HL.cur.la) {
+      ch.innerHTML = '<option value="">— Chọn sản phẩm (không bắt buộc) —</option>' + (HL.dm || []).map(x => '<option value="' + esc_(x.b) + '"' + (HL.cur.chonTay === x.b ? ' selected' : '') + '>' + esc_(x.t + (x.s ? ' · ' + x.s : '')) + '</option>').join('');
+      ch.style.display = '';
+    } else ch.style.display = 'none';
+  }
+  document.getElementById('hlSl').value = HL.sl;
+  if (HL.chon && HL.loai.indexOf(HL.chon) < 0) HL.chon = '';
+  document.getElementById('hlLoai').innerHTML = HL.loai.map(l => '<button class="' + (l === HL.chon ? 'chon' : '') + '" onclick="hlChonLoai(\'' + l.replace(/'/g, "\\'") + '\')">' + esc_(l) + '</button>').join('');
+  document.getElementById('hlGop').classList.remove('show');
+  hlVeDs();
+}
+function hlChonLoai(l) { HL.chon = l; try { localStorage.setItem('hl_loai', l); } catch (e) {} hlVe(); }
+function hlVeDs() {
+  const ds = hlDsNgay(), q = hlQ(), cho = {}; q.forEach(x => { cho[x.reqId] = x.loi ? 'hong' : 'cho'; });
+  const esc_ = (s) => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const tong = ds.reduce((a, x) => a + (x.sl || 0), 0);
+  document.getElementById('hlDem').textContent = ds.length ? (ds.length + ' lần · ' + tong + ' sp') : '';
+  document.getElementById('hlDs').innerHTML = ds.length ? ds.slice(0, 30).map(x => {
+    const tt = cho[x.reqId] || 'xong';
+    return '<div><span>' + esc_(x.gio) + ' · <b>' + x.sl + '</b> × ' + esc_(x.t || x.b) + ' <span style="opacity:.7">(' + esc_(x.loai) + ')</span></span><span class="' + tt + '">'
+      + (tt === 'cho' ? '⏳' : tt === 'hong' ? '✗ lỗi' : '✓') + '</span></div>';
+  }).join('') : '<div style="justify-content:center;opacity:.6">Chưa có</div>';
+  hlHienNut();
+}
+function hlLuu(cach) {
+  if (!HL.cur) { showToast('Quét barcode sản phẩm trước đã', true); return; }
+  HL.sl = Math.max(0, parseInt(document.getElementById('hlSl').value || '0', 10) || 0);
+  if (HL.sl < 1) { showToast('Số lượng phải từ 1 trở lên', true); return; }
+  if (!HL.chon) { showToast('Chọn loại lỗi', true); return; }
+  const ghi = (document.getElementById('hlGhiChu').value || '').trim();
+  const bc = HL.cur.chonTay || HL.cur.b;
+  const ghiChu = HL.cur.chonTay ? ((ghi ? ghi + ' · ' : '') + 'barcode quét: ' + HL.cur.b) : ghi;
+  const ds = hlDsNgay();
+  const truoc = ds.find(x => x.b === bc && x.loai === HL.chon && (Date.now() - x.ms) < 30 * 60000);
+  if (truoc && !cach) {
+    document.getElementById('hlGopChu').innerHTML = 'Vừa lưu <b>' + truoc.sl + '</b> sản phẩm này (' + truoc.loai + ') lúc ' + truoc.gio + '.';
+    document.getElementById('hlGop').classList.add('show');
+    return;
+  }
+  const nv = state.user || {};
+  let item;
+  if (cach === 'gop' && truoc) {
+    truoc.sl += HL.sl;
+    item = { action: 'hlThem', reqId: truoc.reqId, barcode: bc, sl: truoc.sl, loai: truoc.loai, ghiChu: ghiChu || truoc.ghiChu || '', ts: truoc.ts, nhanVien: nv.name || '', maNhanVien: nv.code || '' };
+    truoc.ghiChu = item.ghiChu;
+  } else {
+    const d = new Date();
+    item = { action: 'hlThem', reqId: 'hl:' + (localStorage.getItem('qn_device') || 'web') + ':' + d.getTime() + ':' + Math.random().toString(36).slice(2, 8),
+      barcode: bc, sl: HL.sl, loai: HL.chon, ghiChu, ts: d.toISOString(), nhanVien: nv.name || '', maNhanVien: nv.code || '' };
+    ds.unshift({ reqId: item.reqId, b: bc, t: HL.cur.t, sl: HL.sl, loai: HL.chon, ghiChu, ts: item.ts, ms: d.getTime(), gio: d.toTimeString().slice(0, 5) });
+  }
+  hlLuuNgay(ds);
+  const q = hlQ().filter(x => x.reqId !== item.reqId); q.push(item); hlLuuQ(q);
+  navigator.vibrate && navigator.vibrate(60);
+  showToast('✓ Đã lưu ' + (cach === 'gop' ? 'thêm ' : '') + HL.sl + ' × ' + (HL.cur.t || bc));
+  HL.cur = null; HL.sl = 1; document.getElementById('hlGhiChu').value = '';
+  hlVe(); HL.cho = 5000; hlGui();
+  setTimeout(hlQuet, 600);
+}
+async function hlGui() {
+  if (HL.dang || apiUrl() === SCRIPT_URL) return;
+  const q = hlQ().filter(x => !x.loi);
+  if (!q.length) { hlVeDs(); return; }
+  HL.dang = true;
+  let loiMang = false;
+  for (const it of q) {
+    try {
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 30000);
+      const res = await fetch(apiUrl(), { method: 'POST', body: JSON.stringify(it), signal: ctl.signal });
+      clearTimeout(t);
+      const j = await res.json().catch(() => ({}));
+      const cur = hlQ();
+      if (j && j.status === 'ok') hlLuuQ(cur.filter(x => !(x.reqId === it.reqId && x.sl === it.sl)));
+      else if (j && j.khongThuLai) hlLuuQ(cur.map(x => x.reqId === it.reqId ? Object.assign({}, x, { loi: j.message || 'Máy chủ từ chối' }) : x));
+      else { loiMang = true; break; }
+    } catch (e) { loiMang = true; break; }
+  }
+  HL.dang = false;
+  hlVeDs();
+  clearTimeout(HL.hen);
+  if (loiMang || hlQ().some(x => !x.loi)) { HL.hen = setTimeout(hlGui, HL.cho); HL.cho = Math.min(HL.cho * 2, 60000); }
+  else HL.cho = 5000;
+}
+window.addEventListener('online', () => { HL.cho = 5000; hlGui(); });
 
 // ── UTILS ──
 function showLoading(t) { document.getElementById('loadingText').textContent = t; document.getElementById('loadingOverlay').classList.add('show'); }
