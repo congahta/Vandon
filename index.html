@@ -1248,11 +1248,11 @@ function enqueueUpload(payload) {
 }
 
 // ── HÀNG LỖI (10/12/2026, người dùng chốt; chỉ máy chủ MPS) ──
-// Quét BARCODE từng sản phẩm lỗi → tên rút gọn (SKU Map, máy chủ trả trong danh mục) → số lượng (mặc định 1) + loại lỗi (Móp méo / Bục vỡ / Mất sill / Khác)
+// Quét BARCODE từng sản phẩm lỗi → tên rút gọn (SKU Map, máy chủ trả trong danh mục) → số lượng (mặc định 1) + loại lỗi (Móp méo / Bục vỡ / Mất Seal / Khác)
 // → Lưu: cất vào hàng đợi trên máy (localStorage hl_q) rồi gửi rt action hlThem; lỗi mạng / máy chủ → gửi lại mãi (5 → 60 giây), chỉ bỏ khỏi hàng đợi khi
 // máy chủ trả ok; máy chủ từ chối hẳn (khongThuLai) → đánh dấu lỗi, máy chủ đã lưu ở rt_tu_choi. Cùng barcode + cùng loại vừa lưu (≤30 phút) → hỏi cộng vào lần
 // trước (gửi lại reqId cũ với số lượng mới, máy chủ cập nhật dòng cũ) hay lưu dòng mới. Nút chỉ hiện khi máy chủ có danh mục (hlDm) → app khách / Apps Script không thấy.
-const HL = { dm: null, loai: ['Móp méo', 'Bục vỡ', 'Mất sill', 'Khác'], cur: null, sl: 1, chon: localStorage.getItem('hl_loai') || '', dang: false, hen: null, cho: 5000 };
+const HL = { dm: null, loai: ['Móp méo', 'Bục vỡ', 'Mất Seal', 'Khác'], cur: null, sl: 1, chon: (localStorage.getItem('hl_loai') || '').replace('Mất sill', 'Mất Seal'), dang: false, hen: null, cho: 5000 };
 function hlKhoa() { try { return String(apiUrl()).split('?')[0]; } catch (e) { return ''; } }
 function hlDocDm() { try { const x = JSON.parse(localStorage.getItem('hl_dm') || 'null'); if (x && x.k === hlKhoa() && Array.isArray(x.ds)) return x; } catch (e) {} return null; }
 async function hlTaiDm() {
